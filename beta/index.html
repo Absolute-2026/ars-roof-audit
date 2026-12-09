@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="1.11.31">
+<meta name="app-version" content="1.11.32">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f2542">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -881,7 +881,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 <script>
 'use strict';
 /* ===== Absolute Roofing Solutions - Site Audit App ===== */
-const APP_VERSION = '1.11.31';
+const APP_VERSION = '1.11.32';
 /* Build variant, injected by build.js (prod / beta / test) */
 const BUILD = {"variant":"beta","allowLocal":false,"beta":true,"db":"ars-roof-audit-beta","siteUrl":"https://absolute-2026.github.io/ars-roof-audit/beta/"};
 const BETA_TAG = BUILD.beta ? ' <span class="beta-tag">BETA</span>' : '';
@@ -17104,6 +17104,8 @@ function omBlockWhy(e) { if (!e) return 'missing'; const f = String(e.f || e.nam
   if (OM_SHEET_RX.test(f)) return 'pricing'; if (OM_PRICE_RX.test(all) || OM_JOBDOC_RX.test(all)) return 'pricing';
   if (/training/i.test(t) || OM_PERSONAL_RX.test(all)) return 'personal'; return ''; }
 const omFileBlocked = name => omBlockWhy({ f: name, p: '' });
+// v1.11.32: job documents (guarantees, test records...) normally carry the job ref (e.g. "RP5337 as-built.pdf"), so the library-only job-ref rule is not used for them; PO numbers still count as pricing
+const omJobFileBlocked = name => { const n = String(name || ''), all = omNorm(n); if (OM_SHEET_RX.test(n) || OM_PRICE_RX.test(all) || /\bP\.?O\.? ?\d{3,}\b/.test(n)) return 'pricing'; if (OM_PERSONAL_RX.test(all)) return 'personal'; return ''; };
 const OM_BLOCK_MSG = { pricing: 'looks like a pricing / commercial document (price list, quote, costing, order form, invoice or spreadsheet) - these never go in O&M or H&S files', personal: 'looks like a personal record (training certificate / ID) - personal data never goes in O&M or H&S files' };
 /* ---------- what each library document is for ---------- */
 function omCls(e) { if (omBlockWhy(e)) return 'block'; const s = omNorm((e.f || '') + ' ' + (e.p || '')), c = String(e.t || '').slice(0, 2);
@@ -17172,6 +17174,13 @@ const omIsSmall = d => omItems(d).every(it => OM_SMALL.includes(omItemBase(it)))
 const omHsOn = d => d.hsOn != null ? !!d.hsOn : !omIsSmall(d);
 /* ---------- slots: guarantees / certificates / test results / as-built, each "waiting" until a file arrives ---------- */
 const OM_SLOT_LBL = { guar: 'Guarantee', cert: 'Certificate', test: 'Test results', doc: 'Document', asbuilt: 'As-built drawing', asb: 'Asbestos' };
+/* v1.11.32: a slot can hold several files (s.files); s.path / s.name / s.img stay = the first file so older code and old records keep working */
+const omSlotFiles = s => (s && Array.isArray(s.files) && s.files.length) ? s.files : (s && s.path ? [{ id: 'f0', path: s.path, img: !!s.img, name: s.name || 'document', size: s.size, at: s.at, by: s.by }] : []);
+function omSlotAdd(d, key, f, extra) { d.slots = d.slots || {}; const cur = d.slots[key] || {}; const F = omSlotFiles(cur).concat([Object.assign({ id: uid(), at: Date.now(), by: myName() }, f)]);
+  d.slots[key] = Object.assign({}, cur, extra || {}, { status: 'received', files: F, path: F[0].path, img: !!F[0].img, name: F[0].name, size: F[0].size, at: Date.now(), by: myName() }); return F[F.length - 1]; }
+function omSlotTake(d, key, fid) { const cur = (d.slots || {})[key]; if (!cur) return null; const F = omSlotFiles(cur), f = F.find(x => x.id === fid); if (!f) return null; const L = F.filter(x => x !== f);
+  d.slots[key] = L.length ? Object.assign({}, cur, { files: L, path: L[0].path, img: !!L[0].img, name: L[0].name, size: L[0].size }) : Object.assign({}, cur, { status: cur.prev || 'waiting', files: [], path: '', name: '', img: false }, cur.dz && key.startsWith('c:') ? { gone: true } : {});
+  if (!L.length) delete d.slots[key].prev; d.dzGone = (d.dzGone || []).concat([f.id]).slice(-300); return f; }
 function omSlots(d) { const st = d.slots || {}, L = [], seen = new Set(); const IU = omItems(d).map(x => String(x.unit || '').trim()), UON = IU.some(Boolean); const add = (key, kind, title, out, item) => { const tk = 't:' + (item != null ? (IU[item] || '') + '|' : (UON && key.startsWith('c:') ? String((st[key] || {}).unit || '') + '|' : '')) + String(title).toLowerCase(); if (seen.has(key) || (!key.startsWith('c:') && seen.has(tk))) return; seen.add(key); seen.add(tk); L.push(Object.assign({ key, kind, title, out: out || (kind === 'asb' ? 'hs' : kind === 'asbuilt' ? 'both' : 'om'), item, status: 'waiting' }, st[key] || {})); };
   const I = omItems(d);
   I.forEach((it, i) => { const t = omT2(it.tplId); ((t && t.data.slots) || []).forEach(([k, title, out], j) => add(`${it.id}:${j}`, k, title, out, i)); });
@@ -17219,7 +17228,7 @@ async function omImgData(path) { const b = await recBlob(path); const url = awai
 async function omImgPdf(path, title) { const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'a4' }); const im = await omImgData(path); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(String(title || '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '').slice(0, 90), 14, 16); const r = Math.min(182 / im.w, 262 / im.h); doc.addImage(im.data, /png/.test(im.data.slice(0, 20)) ? 'PNG' : 'JPEG', 14, 22, im.w * r, im.h * r); return doc.output('arraybuffer'); }
 function omAttachList(pk, kind) { const d = pk.data, I = omItems(d), A = [], seen = new Set();
   I.forEach(it => (it.lib || []).forEach(id => { if (seen.has(id)) return; seen.add(id); const e = omEntries().find(x => x.id === id); if (!e || omBlockWhy(e) || !omInOut(omOut(d, e), kind)) return; const f = (d.docFiles || {})[id]; A.push({ title: omDocTitle(e).replace(e.s + ' - ', ((d.libSup || {})[e.id] || e.s) + ' - '), cls: omCls(e), e, path: f ? f.path : e.path || '', url: e.url || '' }); }));
-  omSlots(d).filter(s => omInOut(s.out, kind) && s.status === 'received' && s.path && !omFileBlocked(s.name || '')).forEach(s => A.push({ title: s.title + (s.ref ? ` (${s.ref})` : ''), cls: 'slot', path: s.path, img: !!s.img }));
+  omSlots(d).filter(s => omInOut(s.out, kind) && s.status === 'received').forEach(s => { const F = omSlotFiles(s).filter(f => f.path && !omJobFileBlocked(f.name || '')); F.forEach((f, i) => A.push({ title: s.title + (s.ref ? ` (${s.ref})` : '') + (F.length > 1 ? ` - ${i + 1} of ${F.length}` : ''), cls: 'slot', path: f.path, img: !!f.img })); });
   (d.uploads || []).filter(u => !omFileBlocked(u.name || '') && !omFileBlocked(u.title || '') && !/\b(rams|risk assess|method statement|register|toolbox|daily check|inspection report)\b/i.test(omNorm((u.title || '') + ' ' + (u.name || '')))).forEach(u => { const s = +u.sec; const o = s === 3 || s === 7 ? 'hs' : s === 2 ? 'both' : 'om'; if (omInOut(o, kind)) A.push({ title: u.title || u.name, cls: 'upload', path: u.path }); });
   return A; }
 /* ---------- per-unit sections (both files): one shared section up front, then one section per unit ---------- */
@@ -17408,8 +17417,8 @@ function omView2(pk) { const d = pk.data, j = omJob(d.jobId), IT = omItems(d), a
   const arsOnly = omUniq((it.prods || []).flatMap(p => omProdDocs(p.s, p.p).filter(e => omCls(e) === 'inst' || omCls(e) === 'ref').map(e => e.id))).map(libE).filter(Boolean);
   const libq = S.om.libq2 || '', libRes = libq ? omSuggest('', libq).filter(e => !e.folder && !(it.lib || []).includes(e.id)).slice(0, 25) : [];
   const slotRow = s => `<div class="item o2slot" data-key="${esc(s.key)}"><div class="bd"><div class="t1">${esc(s.title)}</div><div class="t2">${esc(OM_SLOT_LBL[s.kind] || '')} · ${s.out === 'both' ? 'both files' : s.out === 'hs' ? 'H&amp;S file' : 'O&amp;M'}${multi && s.item != null ? ' · ' + esc(IT[s.item] ? (IT[s.item].unit ? IT[s.item].unit + ' - ' : '') + IT[s.item].name : '') : s.unit ? ' · ' + esc(s.unit) : ''}</div>
-      ${s.status === 'received' ? `<div class="t2"><span class="tag green">Received</span> ${esc(s.name || '')}</div>${['guar', 'cert', 'test'].includes(s.kind) ? `<div class="row o2f"><label class="f"><span class="lbl">Number / ref</span><input data-o2s="${esc(s.key)}" data-f="ref" value="${esc(s.ref || '')}"></label>${s.kind === 'guar' ? `<label class="f"><span class="lbl">Start</span><input type="date" data-o2s="${esc(s.key)}" data-f="start" value="${esc(s.start || '')}"></label><label class="f"><span class="lbl">Expiry</span><input type="date" data-o2s="${esc(s.key)}" data-f="expiry" value="${esc(s.expiry || '')}"></label>` : ''}</div>` : ''}` : s.status === 'na' ? '<div class="t2"><span class="tag">Not applicable</span></div>' : '<div class="t2"><span class="tag amber">Waiting</span></div>'}</div>
-    <div class="o2btns">${s.status === 'received' ? `<button class="btn sm" data-act="o2-sview" data-key="${esc(s.key)}">View</button><button class="btn sm" data-act="o2-swait" data-key="${esc(s.key)}">Remove</button>` : `<label class="btn sm primary">Upload<input type="file" accept="application/pdf,image/*" data-o2sup="${esc(s.key)}" hidden></label><label class="btn sm">${I.camera} Photo<input type="file" accept="image/*" capture="environment" data-o2sup="${esc(s.key)}" hidden></label>${s.status === 'na' ? `<button class="btn sm" data-act="o2-swait" data-key="${esc(s.key)}">Needed</button>` : `<button class="btn sm" data-act="o2-sna" data-key="${esc(s.key)}">N/A</button>`}`}${s.key.startsWith('c:') ? `<button class="btn sm" data-act="o2-sdel" data-key="${esc(s.key)}">✕</button>` : ''}</div></div>`;
+      ${s.status === 'received' ? `<div class="t2"><span class="tag green">Received${omSlotFiles(s).length > 1 ? ' · ' + omSlotFiles(s).length + ' files' : ''}</span></div>${omSlotFiles(s).map(f => `<div class="o2sf"><span class="t2">${f.img ? '📷 ' : ''}${esc(f.name || 'document')}</span><button class="linkbtn" data-act="o2-sview" data-key="${esc(s.key)}" data-fid="${esc(f.id)}">View</button>${omSlotFiles(s).length > 1 ? `<button class="linkbtn" data-act="o2-sfdel" data-key="${esc(s.key)}" data-fid="${esc(f.id)}">Remove</button>` : ''}</div>`).join('')}${['guar', 'cert', 'test'].includes(s.kind) ? `<div class="row o2f"><label class="f"><span class="lbl">Number / ref</span><input data-o2s="${esc(s.key)}" data-f="ref" value="${esc(s.ref || '')}"></label>${s.kind === 'guar' ? `<label class="f"><span class="lbl">Start</span><input type="date" data-o2s="${esc(s.key)}" data-f="start" value="${esc(s.start || '')}"></label><label class="f"><span class="lbl">Expiry</span><input type="date" data-o2s="${esc(s.key)}" data-f="expiry" value="${esc(s.expiry || '')}"></label>` : ''}</div>` : ''}` : s.status === 'na' ? '<div class="t2"><span class="tag">Not applicable</span></div>' : '<div class="t2"><span class="tag amber">Waiting</span></div>'}</div>
+    <div class="o2btns">${s.status === 'received' ? `<label class="btn sm">${I.plus} Add<input type="file" accept="application/pdf,image/*" data-o2sup="${esc(s.key)}" hidden></label><button class="btn sm" data-act="o2-swait" data-key="${esc(s.key)}">Remove${omSlotFiles(s).length > 1 ? ' all' : ''}</button>` : `<label class="btn sm primary">Upload<input type="file" accept="application/pdf,image/*" data-o2sup="${esc(s.key)}" hidden></label><label class="btn sm">${I.camera} Photo<input type="file" accept="image/*" capture="environment" data-o2sup="${esc(s.key)}" hidden></label>${s.status === 'na' ? `<button class="btn sm" data-act="o2-swait" data-key="${esc(s.key)}">Needed</button>` : `<button class="btn sm" data-act="o2-sna" data-key="${esc(s.key)}">N/A</button>`}`}${s.key.startsWith('c:') ? `<button class="btn sm" data-act="o2-sdel" data-key="${esc(s.key)}">✕</button>` : ''}</div></div>`;
   const tagI = multi ? ` <span class="tag" style="margin-left:6px">item ${a + 1}: ${esc(it.name)}</span>` : '';
   return `<div class="card" id="o2-status"><h2>Status</h2><div class="o2stat"><div><b>O&amp;M manual</b><span>${nOk(C.om)} ready</span></div><div><b>H&amp;S file</b><span>${hsOn ? nOk(C.hs) + ' ready' : 'not needed'}</span></div><div><b>Issued</b><span>${last ? esc(last.label) + ' · ' + fmtDate(String(last.at).slice(0, 10)) : 'not yet'}</span></div></div>${d.v2 ? '' : '<p class="hint">Made with the old single-file builder. It opens here with the same details; the next issue makes the two new files. The earlier file is kept below.</p>'}${d.auto ? '<p class="hint">Started automatically when the job went live.</p>' : ''}</div>
   <div class="card" id="om-miss"><h2>Checklist</h2><details ${C.om.some(x => !x.ok) ? 'open' : ''}><summary><b>O&amp;M manual</b> · ${nOk(C.om)}</summary>${omChkHTML(C.om)}</details>${hsOn ? `<details><summary><b>H&amp;S file</b> · ${nOk(C.hs)}</summary>${omChkHTML(C.hs)}</details>` : ''}</div>
@@ -17486,10 +17495,10 @@ if (OM2_ON) {
       else { const x = d.more[a - 1], n = omItemFrom(tp); Object.assign(x, { tplId: tp ? tp.id : '', tplName: n.tplName, text: Object.assign({}, x.text, n.text), types: n.types, sup: n.sup }); if (rename) x.name = n.name; }
       d.haz = [...new Set(haz.concat(tp ? tp.data.haz || [] : []))]; recPut(pk); rerender(true); return; }
     const up = async (f, k) => { if (f.size > 45e6) throw new Error(f.name + ' is too big (max 45 MB)'); return recUpload(me(), 'ompack', pk.id, k, f); };
-    const bad = f => { const w = omFileBlocked(f.name); if (w) { toast(`"${f.name}" ${OM_BLOCK_MSG[w]}`, 6000); return true; } return false; };
+    const bad = f => { const w = ds.o2sup ? omJobFileBlocked(f.name) : omFileBlocked(f.name); if (w) { toast(`"${f.name}" ${OM_BLOCK_MSG[w]}`, 6000); return true; } return false; };
     if (ds.o2docup) { const f = t.files[0]; if (!f || bad(f)) return; try { toast('Uploading…', 1200); const path = await up(new Blob([f], { type: 'application/pdf' }), 'doc'); d.docFiles = Object.assign({}, d.docFiles || {}, { [ds.o2docup]: { path, name: f.name, size: f.size } }); recPut(pk); rerender(true); } catch (er) { toast('Upload failed: ' + (er.message || er)); } return; }
     if (ds.o2sup) { const f = t.files[0]; if (!f || bad(f)) return; try { toast('Uploading…', 1200); let path, img = false; if (/^image\//.test(f.type)) { const ph = await compressImage(f, 2000, 0.8); path = await up(dataURLtoBlob(ph.data), 'slot'); img = true; } else path = await up(new Blob([f], { type: 'application/pdf' }), 'slot');
-        d.slots = d.slots || {}; d.slots[ds.o2sup] = Object.assign({}, d.slots[ds.o2sup] || {}, { status: 'received', path, img, name: f.name || 'photo.jpg', size: f.size, at: Date.now(), by: myName() }); recPut(pk); toast('Received - it goes in the next issue'); rerender(true); } catch (er) { toast('Upload failed: ' + (er.message || er)); } return; }
+        omSlotAdd(d, ds.o2sup, { path, img, name: f.name || 'photo.jpg', size: f.size }); recPut(pk); toast('Received - it goes in the next issue'); rerender(true); } catch (er) { toast('Upload failed: ' + (er.message || er)); } return; }
     if (ds.o2ph) { const F = [...t.files]; for (const f of F) { try { const ph = await compressImage(f, 1600, 0.75); const path = await up(dataURLtoBlob(ph.data), 'photo'); d.photos = (d.photos || []).concat([{ id: uid(), path, w: ph.w, h: ph.h, cap: '', out: 'om' }]); } catch (er) { toast('Photo failed: ' + (er.message || er)); } } recPut(pk); rerender(true); return; }
   }, true);
   const pr = s => { const el = $('#om-prog'); if (el) el.textContent = s; };
@@ -17514,9 +17523,10 @@ if (OM2_ON) {
     'o2-pdel'(el) { const pk = cur(); if (!pk) return; const d = pk.data, it = itemOf(d, omAct(pk)), p = (it.prods || [])[+el.dataset.i]; if (!p) return; it.prods.splice(+el.dataset.i, 1); const still = new Set(it.prods.flatMap(x => x.docs || [])); it.lib = (it.lib || []).filter(id => !(p.docs || []).includes(id) || still.has(id)); recPut(pk); rerender(true); },
     'o2-libadd'(el) { const pk = cur(); if (!pk) return; const e = omEntries().find(x => x.id === el.dataset.id); if (!e || omBlockWhy(e)) return toast('Not allowed in O&M / H&S files'); const it = itemOf(pk.data, omAct(pk)); it.lib = [...new Set((it.lib || []).concat(e.id))]; recPut(pk); rerender(true); },
     'o2-sna'(el) { const pk = cur(); if (!pk) return; const d = pk.data; d.slots = d.slots || {}; d.slots[el.dataset.key] = Object.assign({}, d.slots[el.dataset.key] || {}, { status: 'na', at: Date.now(), by: myName() }); recPut(pk); rerender(true); },
-    async 'o2-swait'(el) { const pk = cur(); if (!pk) return; const d = pk.data, s = (d.slots || {})[el.dataset.key] || {}; if (s.status === 'received' && !(await confirmBox('Remove this file?', 'It goes back to waiting. Copies already issued are kept.', 'Remove'))) return; d.slots[el.dataset.key] = Object.assign({}, s, { status: 'waiting', path: '', name: '', img: false }); recPut(pk); rerender(true); },
+    async 'o2-swait'(el) { const pk = cur(); if (!pk) return; const d = pk.data, s = (d.slots || {})[el.dataset.key] || {}; if (s.status === 'received' && !(await confirmBox('Remove this file?', 'It goes back to waiting. Copies already issued are kept.', 'Remove'))) return; d.dzGone = (d.dzGone || []).concat(omSlotFiles(s).map(f => f.id)).slice(-300); d.slots[el.dataset.key] = Object.assign({}, s, { status: 'waiting', path: '', name: '', img: false, files: [] }); recPut(pk); rerender(true); },
+    async 'o2-sfdel'(el) { const pk = cur(); if (!pk) return; if (!(await confirmBox('Remove this file?', 'Copies already issued are kept.', 'Remove'))) return; omSlotTake(pk.data, el.dataset.key, el.dataset.fid); recPut(pk); rerender(true); },
     async 'o2-sdel'(el) { const pk = cur(); if (!pk) return; const d = pk.data; d.slots[el.dataset.key] = Object.assign({}, d.slots[el.dataset.key], { gone: true }); recPut(pk); rerender(true); },
-    async 'o2-sview'(el) { const pk = cur(); const s = omSlots(pk.data).find(x => x.key === el.dataset.key); if (!s || !s.path) return; try { const b = await recBlob(s.path); const w = window.open(URL.createObjectURL(b), '_blank'); if (!w) qOut(b, s.name || 'document'); } catch (e) { toast('Not available offline'); } },
+    async 'o2-sview'(el) { const pk = cur(); const s = omSlots(pk.data).find(x => x.key === el.dataset.key); const f = s && (omSlotFiles(s).find(x => x.id === el.dataset.fid) || omSlotFiles(s)[0]); if (!f || !f.path) return; try { const b = await recBlob(f.path); const w = window.open(URL.createObjectURL(b), '_blank'); if (!w) qOut(b, f.name || 'document'); } catch (e) { toast('Not available offline'); } },
     async 'o2-sadd'() { const pk = cur(); if (!pk) return; const r = await modal(`<h3>Add a document slot</h3><label class="f"><span class="lbl">What is it?</span><input id="o2s-t" placeholder="e.g. Kingspan 25 year guarantee"></label><label class="f"><span class="lbl">Type</span><select id="o2s-k">${Object.entries(OM_SLOT_LBL).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><label class="f"><span class="lbl">Goes in</span><select id="o2s-o"><option value="om">O&amp;M (client)</option><option value="hs">H&amp;S file</option><option value="both">Both files</option></select></label><button class="btn primary" id="o2s-ok">Add</button><button class="btn" data-r="">Cancel</button>`, (bg, close) => bg.querySelector('#o2s-ok').addEventListener('click', () => close({ title: bg.querySelector('#o2s-t').value.trim(), kind: bg.querySelector('#o2s-k').value, out: bg.querySelector('#o2s-o').value })));
       if (!r || typeof r !== 'object' || !r.title) return; if (omFileBlocked(r.title)) return toast(OM_BLOCK_MSG[omFileBlocked(r.title)], 6000); const d = pk.data; d.slots = Object.assign({}, d.slots || {}, { ['c:' + uid()]: Object.assign(r, { status: 'waiting' }) }); recPut(pk); rerender(true); },
     'o2-phdel'(el) { const pk = cur(); if (!pk) return; pk.data.photos.splice(+el.dataset.i, 1); recPut(pk); rerender(true); },
@@ -17551,6 +17561,191 @@ if (OM2_ON) {
       const bad = ((r.data || {}).entries || []).filter(e => omBlockWhy(e) === 'pricing'); if (bad.length) { r.data.entries = r.data.entries.filter(e => omBlockWhy(e) !== 'pricing'); }
       try { await _p.call(this, r); } catch (e) { if (/library write refused/i.test(e.message || '')) { const s2 = ((await sbFetch(`/rest/v1/records?id=eq.${encodeURIComponent(r.id)}&select=*`)) || [])[0]; if (s2) { s2._srvAt = s2.updated_at; Rec.items[r.id] = s2; recSaveLocal(); } toast('The O&M library was not saved: it had price lists / order forms in it. The latest library was loaded.', 6000); return; } throw e; }
       const now = ((await sbFetch(`/rest/v1/records?id=eq.${encodeURIComponent(r.id)}&select=updated_at`)) || [])[0]; if (now) r._srvAt = now.updated_at; }; }
+}
+
+/* ===== v1.11.32 (BETA): "Drop documents" on an O&M / H&S file. Drop / photograph / pick any number of job documents (guarantees, test records,
+   certificates, consignment notes, drawings, asbestos records...). Each file is read (PDF text via pdf.js; photos and scans by the om-classify
+   Edge Function, which also double-checks PDFs), sorted into the matching slot - right unit, right file (O&M or H&S) - and marked received.
+   Rules + AI must agree (or one be clearly sure) or the file goes to "Needs sorting" instead of being guessed. Pricing / personal documents are
+   refused before anything is uploaded. Managers / admins only (the O&M screen is staff-only); nothing here is shown to operatives. */
+if (OM2_ON) {
+const DZ_FN = '/functions/v1/om-classify';
+const DZ_T = [   // [type, label, rx] - scored: file name + first 400 chars count 3x, the rest 1x
+  ['consign', 'Consignment note', /\b(consignment note|consignment code|hazardous waste|waste transfer note|ewc code|consignee)\b/g],
+  ['air', 'Air test / clearance certificate', /\b(air test|air monitoring|clearance certificate|certificate of reoccupation|(4|four) ?stage clearance)\b/g],
+  ['asbsurvey', 'Asbestos survey / register', /\b(asbestos (survey|register|management survey|refurbishment survey|demolition survey)|r ?& ?d survey)\b/g],
+  ['asbuilt', 'As-built drawing', /\b(as ?built|record drawing|as installed drawing)\b/g],
+  ['sds', 'Safety data sheet', /\b(safety data sheet|material safety data|sds|msds|coshh)\b/g],
+  ['ars', 'Workmanship warranty', /\bworkmanship (warranty|guarantee)\b/g],
+  ['test', 'Test record', /\b(flood test(ed|ing)?|water test(ed|ing)?|leak test|test record|test results?|test certificate|adhesion test|pull ?(off|out) test|dry film thickness|dft|thickness (test|readings)|proof load|load test|anchor test)\b/g],
+  ['guar', 'Guarantee', /\b(guarantee[sd]?|warranty|warranties|warrantee)\b/g],
+  ['cert', 'Certificate', /\b(certificate|certification|certify|certified|conformity|commissioning|declaration of performance)\b/g],
+  ['doc', 'User instructions', /\b(user instructions|user manual|operating instructions|instructions for use)\b/g]];
+const DZ_LBL = Object.fromEntries(DZ_T.map(t => [t[0], t[1]]));
+const DZ_KIND = { guar: 'guar', ars: 'guar', test: 'test', cert: 'cert', consign: 'asb', air: 'asb', asbsurvey: 'asb', asbuilt: 'asbuilt', sds: 'doc', doc: 'doc' };
+const DZ_OUT = { consign: 'hs', air: 'hs', asbsurvey: 'hs', sds: 'hs', asbuilt: 'both' };
+const DZ_FIT = { guar: { guar: 3 }, ars: { guar: 1 }, test: { test: 3, cert: 2 }, cert: { cert: 3, test: 1.5 }, doc: { doc: 2 }, sds: {}, consign: {}, air: {}, asbsurvey: {}, asbuilt: {} };
+const DZ_KEYFIT = { ars: 'ars', consign: 'asb:consign', air: 'asb:air', asbsurvey: 'asb:survey', asbuilt: 'asbuilt' };
+const DZ_SUPS = ['Tata Steel', 'Kingspan', 'Weatherfast', 'Filon', 'Brett Martin', 'Sika', 'Ash & Lacy', 'Hambleside Danelaw', 'Corrivo', 'Raintite', 'Latchways', 'Tikkurila', 'Seamsil', 'Metsec', 'Liquasil', 'Kemper', 'Alumasc', 'Marley', 'Lindab', 'Giromax', 'Euroclad', 'Joris Ide', 'Rockwool', 'Knauf', 'Kalzip', 'Twinfix', 'Axter', 'Bauder', 'IKO', 'Soprema'];
+const DZ_GENERIC = new Set(['the', 'roof', 'roofing', 'safety', 'steel', 'insulation', 'general', 'brett', 'ash', 'joris', 'euro', 'absolute']);
+const DZ_STOP = new Set(['guarantee', 'warranty', 'certificate', 'record', 'records', 'results', 'result', 'document', 'documents', 'manufacturer', 'system', 'registration', 'from', 'the', 'with', 'client', 'works', 'this', 'that', 'test', 'if', 'needed', 'marked', 'areas']);
+const dzN = s => ' ' + String(s || '').toLowerCase().replace(/[_\-.+()\[\]:;,"'\/\\]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+const dzRx = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const dzUnits = d => omUniq(omItems(d).map(x => String(x.unit || '').trim()).filter(Boolean));
+const dzSupList = d => omUniq(DZ_SUPS.concat(omEntries().map(e => e.s), omItems(d).flatMap(it => (it.prods || []).map(p => p.s)), Object.values(d.libSup || {})).filter(Boolean));
+function dzSupsIn(d, txt) { const t = dzN(txt); return dzSupList(d).filter(n => { const k = dzN(n).trim(); if (!k) return false; if (t.includes(' ' + k + ' ')) return true; const w = k.split(' ')[0]; return w.length >= 4 && !DZ_GENERIC.has(w) && t.includes(' ' + w + ' '); }); }
+// which units a document names: "Unit 36", "Units 21 & 22", "U36", or the unit label itself
+function dzUnitsIn(d, txt) { const U = dzUnits(d); if (!U.length) return []; const t = dzN(txt), said = new Set();
+  for (const m of t.matchAll(/\b(?:units?|u|bay|block)\s*(?:no\s*)?((?:\d+[a-z]?)(?:\s*(?:&|and|\+)?\s*\d+[a-z]?\b)*)/g)) m[1].split(/\s*(?:&|and|\+|\s)\s*/).filter(Boolean).forEach(n => said.add(n.replace(/^0+/, '')));
+  return U.filter(u => { const nums = (u.match(/\d+[a-z]?/gi) || []).map(x => x.toLowerCase().replace(/^0+/, '')); if (nums.length) return nums.some(n => said.has(n)); return t.includes(dzN(u)); }); }
+const dzSlotSups = (d, s, IT) => { const it = s.item != null ? IT[s.item] : null; const L = it ? (it.prods || []).map(p => p.s).concat((it.lib || []).map(id => (d.libSup || {})[id]).filter(Boolean)) : []; return omUniq(L.concat(dzSupsIn(d, s.title))); };
+const dzSlotWords = (s, IT) => { const it = s.item != null ? IT[s.item] : null; return omUniq(dzN([s.title, it && it.name, it && it.tplName].filter(Boolean).join(' ')).split(' ').map(w => w.replace(/s$/, '')).filter(w => w.length >= 4 && !DZ_STOP.has(w))); };
+/* pricing / personal check on the content (the file-name filter omFileBlocked runs first) */
+function dzBlockText(name, text) { const head = dzN(name + ' ' + String(text || '').slice(0, 400)); let m;
+  if ((m = / (quotation|quote no|invoice|tax invoice|price list|pricelist|order form|purchase order|pro ?forma|costing|cost summary|statement of account|credit note|remittance|valuation|payment application|schedule of rates|bill of quantities) /.exec(head))) return { w: 'pricing', t: m[1] };
+  const pounds = (String(text || '').match(/£\s?\d[\d,]*(\.\d\d)?/g) || []).length; if (pounds >= 3 && /\b(vat|sub ?total|total due|amount due|net total)\b/i.test(text)) return { w: 'pricing', t: 'prices with VAT / totals' };
+  if ((m = / ((cscs|ipaf|pasma|smsts|sssts|cpcs) card|training certificate|certificate of training|certificate of attendance|payslip) /.exec(head))) return { w: 'personal', t: m[1] }; return null; }
+const dzBlockMsg = b => `it reads as ${/^[aeiou]/.test(b.t) ? 'an' : 'a'} ${b.t} - ${b.w === 'pricing' ? 'pricing / commercial documents (quotes, invoices, price lists, order forms, costings) never go in O&M or H&S files' : 'personal records never go in O&M or H&S files'}`;
+/* rules: document type + a score for every slot */
+function dzRules(d, name, text) { const head = dzN(name + ' ' + String(text || '').slice(0, 400)), body = dzN(String(text || '').slice(400, 12000)), all = head + body, IT = omItems(d), S2 = omSlots(d), U = dzUnits(d);
+  const ts = DZ_T.map(([k, , rx]) => [k, ((head.match(rx) || []).length * 3) + Math.min(4, (body.match(rx) || []).length)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  let type = ts.length ? ts[0][0] : '', tconf = ts.length ? ts[0][1] - (ts[1] ? ts[1][1] : 0) : 0;
+  if (type === 'cert' && ts.some(x => x[0] === 'test' && x[1] >= 3)) type = 'test';   // "flood test certificate" is a test record
+  if (type === 'guar' && / workmanship /.test(all) && / absolute roofing /.test(all)) type = 'ars';
+  const sups = dzSupsIn(d, name + ' ' + String(text || '').slice(0, 6000)), units = dzUnitsIn(d, name + ' ' + String(text || '').slice(0, 6000)), unit = units.length === 1 ? units[0] : '';
+  const cands = []; if (type) S2.forEach(s => { let sc = s.key === DZ_KEYFIT[type] ? 5 : ((DZ_FIT[type] || {})[s.kind] || 0);
+    if (!sc && type === 'consign' && /consign|waste/i.test(s.title)) sc = 5; if (!sc && type === 'sds' && /safety data|sds|coshh/i.test(s.title)) sc = 4;
+    if (!sc && (type === 'asbsurvey' || type === 'air') && s.kind === 'asb' && (type === 'air' ? /air|clearance/i : /survey|register/i).test(s.title)) sc = 4;
+    if (!sc || s.status === 'na') return;
+    const ss = dzSlotSups(d, s, IT); if (sups.length && ss.length) sc += ss.some(x => sups.some(y => dzN(x) === dzN(y) || dzN(x).includes(dzN(y).trim()) || dzN(y).includes(dzN(x).trim()))) ? 2 : -2;
+    sc += Math.min(2.25, dzSlotWords(s, IT).filter(w => new RegExp('\\b' + dzRx(w) + 's?\\b').test(all)).length * 0.75);
+    const su = omSlotUnit(s, IT); if (U.length) { if (unit) { if (su === unit) sc += 2; else if (su) return; } else if (units.length > 1 && su && !units.includes(su)) return; }
+    if (s.status === 'waiting') sc += 0.3; cands.push({ key: s.key, unit: su, sc }); });
+  cands.sort((a, b) => b.sc - a.sc); return { type, tconf, sups, units, unit, cands }; }
+/* decide: agree -> file it; one clearly sure -> file it; otherwise Needs sorting with the best suggestion */
+// the same kind of slot also exists in another unit, and the document does not name this one -> ask, never guess the unit
+function dzOtherUnit(d, R, key) { const IT = omItems(d), S2 = omSlots(d), s = S2.find(x => x.key === key); if (!s || !dzUnits(d).length) return false; const u = omSlotUnit(s, IT); if (!u || u === 'General' || R.units.includes(u)) return false;
+  return S2.some(x => x.key !== key && x.kind === s.kind && x.status !== 'na' && omSlotUnit(x, IT) !== u && dzN(x.title) === dzN(s.title)); }
+function dzDecide(d, R, ai) { const S2 = omSlots(d), U = dzUnits(d), IT = omItems(d), c0 = R.cands[0], c1 = R.cands[1];
+  const sameTitleOtherUnit = c0 && c1 && !R.unit && U.length && c0.unit !== c1.unit && Math.abs(c0.sc - c1.sc) < 1;
+  const ruleOk = c0 && c0.sc >= 4 && (!c1 || c0.sc - c1.sc >= 1) && !sameTitleOtherUnit;
+  const aiSlot = ai && ai.slot && S2.find(s => s.key === ai.slot && s.status !== 'na'), aiOk = aiSlot && ai.confidence >= 0.6 && (!R.unit || !omSlotUnit(aiSlot, IT) || omSlotUnit(aiSlot, IT) === R.unit);
+  const unit = R.unit || (ai && ai.unit) || '';
+  if (ruleOk && dzOtherUnit(d, R, c0.key)) return { tray: 'Which unit is this for?', sug: c0.key };
+  if (aiOk && dzOtherUnit(d, R, ai.slot)) return { tray: 'Which unit is this for?', sug: ai.slot };
+  if (aiOk && ruleOk) { if (ai.slot === c0.key) return { key: c0.key, via: 'rules + AI', sure: 1 };
+    if (ai.confidence >= 0.85 && c0.sc - (R.cands.find(c => c.key === ai.slot) || { sc: 0 }).sc < 2) return { key: ai.slot, via: 'AI', sure: ai.confidence };
+    return { tray: 'Two possible places - please pick one', sug: c0.key }; }
+  if (aiOk) { if (!R.type || R.cands.some(c => c.key === ai.slot) || ai.confidence >= 0.8) return { key: ai.slot, via: 'AI', sure: ai.confidence }; return { tray: 'Not sure where this goes', sug: ai.slot }; }
+  if (ruleOk) { if (ai && ai.confidence >= 0.6 && !ai.slot && c0.sc < 5.5) return { tray: 'Not sure where this goes', sug: c0.key }; return { key: c0.key, via: ai ? 'rules (AI unsure)' : 'rules', sure: Math.min(1, c0.sc / 7) }; }
+  // no slot fits but we know what it is -> a new slot (in its unit when the job has units)
+  const type = (ai && ai.confidence >= 0.6 && DZ_KIND[ai.type] ? ai.type : '') || (R.tconf >= 3 ? R.type : '');
+  if (type && !R.cands.length && !(ai && ai.slot)) { const wholeJob = ['asbuilt', 'asbsurvey', 'air', 'ars'].includes(type);
+    if (U.length && !unit && !wholeJob) return { tray: 'Which unit is this for?', sug: '' };
+    const sup = (ai && ai.supplier) || R.sups[0] || ''; return { make: { kind: DZ_KIND[type], out: DZ_OUT[type] || 'om', unit: wholeJob ? '' : unit, title: type === 'consign' ? 'Hazardous waste consignment notes' : DZ_LBL[type] + (sup && !wholeJob ? ' - ' + sup : '') }, via: ai && ai.type === type ? 'AI' : 'rules', sure: 0.7 }; }
+  if (sameTitleOtherUnit) return { tray: 'Which unit is this for?', sug: c0.key };
+  return { tray: R.type || (ai && ai.type && ai.type !== 'other') ? 'Not sure where this goes' : 'Could not tell what this is', sug: (c0 && c0.key) || (aiSlot && aiSlot.key) || '' }; }
+/* reading a file */
+async function dzPdfRead(blob) { const lib = await loadPdfJs(); let doc; try { doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise; } catch (e) { return { text: '', img: '', err: 'locked or unreadable PDF' }; }
+  let t = ''; for (let i = 1; i <= Math.min(doc.numPages, 4) && t.length < 12000; i++) { const pg = await doc.getPage(i); const c = await pg.getTextContent(); t += c.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('') + '\n'; }
+  let img = ''; if (t.replace(/\s/g, '').length < 40) { const pg = await doc.getPage(1), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: Math.min(2.5, 1600 / Math.max(v0.width, v0.height)) }); const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); await pg.render({ canvasContext: g, viewport: vp }).promise; img = cv.toDataURL('image/jpeg', 0.8); }
+  return { text: t.slice(0, 12000), img, pages: doc.numPages }; }
+const dzSlotBrief = d => { const IT = omItems(d); return omSlots(d).filter(s => s.status !== 'na').map(s => ({ key: s.key, kind: s.kind, title: s.title, unit: omSlotUnit(s, IT) === 'General' ? '' : omSlotUnit(s, IT), out: s.out, sup: dzSlotSups(d, s, IT).join(', ') })); };
+async function dzAsk(d, name, text, img) { if (!online()) return { off: 'offline' }; try { return await sbFetch(DZ_FN, { method: 'POST', body: { name, text: text ? text.slice(0, 9000) : '', image: text && text.replace(/\s/g, '').length >= 40 ? '' : img, slots: dzSlotBrief(d), units: dzUnits(d), suppliers: omUniq(omItems(d).flatMap(it => (it.prods || []).map(p => p.s)).concat(Object.values(d.libSup || {}))) } }); }
+  catch (e) { return { off: /not_configured/.test(e.message || '') ? 'reader not set up' : e.offline ? 'offline' : (e.message || 'reader failed') }; } }
+/* labels */
+const dzSlotOf = (d, key) => omSlots(d).find(s => s.key === key);
+const dzUnitLbl = (d, s) => { const u = s ? omSlotUnit(s, omItems(d)) : ''; return u === 'General' ? '' : u; };
+const dzOutLbl = o => o === 'both' ? 'O&M + H&S file' : o === 'hs' ? 'H&S file' : 'O&M';
+function dzOpts(d, sel, extra) { const IT = omItems(d), G = new Map(); omSlots(d).forEach(s => { const u = omSlotUnit(s, IT) || 'Whole contract'; if (!G.has(u)) G.set(u, []); G.get(u).push(s); });
+  return (extra || '') + [...G.entries()].map(([u, L]) => `<optgroup label="${esc(u)}">${L.map(s => `<option value="${esc(s.key)}" ${s.key === sel ? 'selected' : ''}>${esc(s.title)}${s.status === 'received' ? ' ✓' : s.status === 'na' ? ' (n/a)' : ''}</option>`).join('')}</optgroup>`).join('')
+    + `<optgroup label="Other"><option value="__new:om">+ New document in the O&amp;M</option><option value="__new:hs">+ New document in the H&amp;S file</option>${extra ? '' : '<option value="__tray">Needs sorting</option>'}</optgroup>`; }
+const dzSt = pk => { S.om.dz = S.om.dz || {}; return S.om.dz[pk.id] = S.om.dz[pk.id] || { rows: [] }; };
+function dzHTML(pk) { const d = pk.data, st = dzSt(pk), U = dzUnits(d), T = d.tray || [];
+  const row = r => { if (r.st === 'work') return `<div class="o2dr"><div class="t1">⏳ ${esc(r.name)}</div><div class="t2">${esc(r.msg || 'Reading…')}</div></div>`;
+    if (r.st === 'blocked' || r.st === 'error') return `<div class="o2dr bad"><div class="t1">⛔ ${esc(r.name)}</div><div class="t2">${r.st === 'blocked' ? 'Not added: ' : ''}${esc(r.msg)}</div></div>`;
+    if (r.st === 'undone') return `<div class="o2dr"><div class="t1" style="text-decoration:line-through">${esc(r.name)}</div><div class="t2">Undone - not added</div></div>`;
+    if (r.st === 'tray') return `<div class="o2dr amber"><div class="t1">${esc(r.name)}</div><div class="t2">→ <b>Needs sorting</b>: ${esc(r.msg)}</div></div>`;
+    const s = dzSlotOf(d, r.key); if (!s) return ''; const u = dzUnitLbl(d, s), sup = ['guar', 'cert', 'test', 'doc'].includes(s.kind) && s.key !== 'ars' ? r.sup || '' : '';
+    const kl = s.kind === 'asb' ? (/consign|waste/i.test(s.title) ? 'Consignment note' : /air|clearance/i.test(s.title) ? 'Air test certificate' : 'Asbestos survey') : s.kind === 'test' ? 'Test record' : (OM_SLOT_LBL[s.kind] || 'Document');
+    return `<div class="o2dr ok" data-fid="${esc(r.fid)}"><div class="t1">${esc(kl)}${sup ? ' – ' + esc(sup) : ''}${u ? ' – ' + esc(u) : ''} → <b>${r.made ? 'new slot, filled' : 'filled'}</b></div><div class="t2">${esc(s.title)} · ${dzOutLbl(s.out)} · ${esc(r.name)}${r.via ? ' · ' + esc(r.via) : ''}</div>
+      <div class="o2dc">${U.length ? `<select data-o2dzu="${esc(r.fid)}" aria-label="Unit">${['', ...U].map(x => `<option value="${esc(x)}" ${x === (u || '') ? 'selected' : ''}>${x ? esc(x) : 'Whole contract'}</option>`).join('')}</select>` : ''}<select data-o2dzs="${esc(r.fid)}" aria-label="Slot">${dzOpts(d, r.key)}</select><button class="btn sm" data-act="o2-dzundo" data-fid="${esc(r.fid)}">Undo</button></div></div>`; };
+  const tray = T.length ? `<div id="o2-tray"><h3 style="margin:12px 0 4px">Needs sorting <span class="tag amber">${T.length}</span></h3><p class="hint">Not sure where these go - pick a place and they are filed.</p>${T.map(x => `<div class="o2dr amber"><div class="t1">${x.img ? '📷 ' : ''}${esc(x.name)}</div><div class="t2">${esc(x.why || '')}${x.title ? ' · looks like: ' + esc(x.title) : ''}</div><div class="o2dc"><select data-o2dzt="${esc(x.id)}" aria-label="Put it in">${dzOpts(d, '', `<option value="" selected>Put it in…</option>${x.sug && dzSlotOf(d, x.sug) ? `<option value="${esc(x.sug)}">Suggested: ${esc(dzSlotOf(d, x.sug).title)}${dzUnitLbl(d, dzSlotOf(d, x.sug)) ? ' – ' + esc(dzUnitLbl(d, dzSlotOf(d, x.sug))) : ''}</option>` : ''}`)}</select><button class="btn sm" data-act="o2-dztv" data-id="${esc(x.id)}">View</button><button class="btn sm" data-act="o2-dztdel" data-id="${esc(x.id)}">✕</button></div></div>`).join('')}</div>` : '';
+  const rows = st.rows.slice().reverse();
+  return `<div class="card" id="o2-drop"><h2>Drop documents</h2><p class="hint">Guarantees, test records, certificates, consignment notes, drawings - PDFs or photos, as many as you like. Each one is read and put in the right place${U.length ? ', in the right unit' : ''}. Price lists, quotes, invoices and order forms are refused.</p>
+    <div class="o2dz" id="o2-dz"><div class="o2dz-pc"><b>Drag files here</b><span class="t2">PDFs or photos · several at once</span></div><div class="btns" style="justify-content:center"><label class="btn primary o2dz-cam">${I.camera} Take photo<input type="file" accept="image/*" capture="environment" data-o2dz="1" hidden></label><label class="btn o2dz-pick">Choose files<input type="file" multiple accept="application/pdf,image/*" data-o2dz="1" hidden></label></div></div>
+    ${rows.length ? `<div id="o2-dzres"><div style="display:flex;align-items:center;margin:10px 0 4px"><h3 style="margin:0">Just added</h3>${rows.some(r => r.st !== 'work') ? '<button class="linkbtn" data-act="o2-dzclr" style="margin-left:auto">Clear list</button>' : ''}</div>${rows.map(row).join('')}</div>` : ''}${tray}</div>`; }
+/* filing */
+const dzUp = (pk, blob) => recUpload(me(), 'ompack', pk.id, 'slot', blob);
+const dzDelFile = p => p && sbFetch(`/storage/v1/object/${REC_BUCKET}/${encPath(p)}`, { method: 'DELETE' }).catch(() => { });
+function dzNewSlot(d, m) { const key = 'c:' + uid(); d.slots = Object.assign({}, d.slots || {}, { [key]: { kind: m.kind || 'doc', title: m.title || 'Document', out: m.out || 'om', unit: m.unit || '', status: 'waiting', dz: true } }); return key; }
+function dzFill(d, key, f, meta) { const cur = (d.slots || {})[key] || {}; const ex = { prev: cur.status === 'received' ? cur.prev : (cur.status || 'waiting') }; const sl = dzSlotOf(d, key); if (meta && sl && ['guar', 'cert'].includes(sl.kind)) ['ref', 'start', 'expiry'].forEach(k => { if (meta[k] && !cur[k] && !(k === 'ref' && /^(RPO?|PO)\s?\d{3,}$/i.test(String(meta[k]).trim()))) ex[k] = meta[k]; }); return omSlotAdd(d, key, f, ex); }
+// move a filed file to another slot (keeps the same stored file)
+function dzMove(d, r, key) { const f = omSlotTake(d, r.key, r.fid); if (!f) return false; const nf = dzFill(d, key, { path: f.path, img: f.img, name: f.name, size: f.size }); r.key = key; r.fid = nf.id; r.made = false; r.via = 'changed by you'; return true; }
+const dzSlotFor = (d, base, unit) => { const IT = omItems(d), S2 = omSlots(d); const same = S2.find(s => s.key !== base.key && (omSlotUnit(s, IT) === 'General' ? '' : omSlotUnit(s, IT)) === unit && s.kind === base.kind && dzN(s.title) === dzN(base.title));
+  return same ? same.key : dzNewSlot(d, { kind: base.kind, title: base.title, out: base.out, unit }); };
+async function dzFiles(pk, files) { const d = pk.data, st = dzSt(pk), L = [...files]; if (!L.length) return;
+  const show = () => { if (omCur() === pk) rerender(true); };
+  for (const f of L) { const r = { fid: uid(), name: f.name || 'photo.jpg', st: 'work', msg: 'Reading…' }; st.rows.push(r); show();
+    try { const why = omJobFileBlocked(r.name); if (why) { Object.assign(r, { st: 'blocked', msg: 'the file name ' + OM_BLOCK_MSG[why] }); continue; }
+      const isImg = /^image\//.test(f.type) || /\.(jpe?g|png|webp|heic|heif)$/i.test(r.name), isPdf = /pdf/.test(f.type) || /\.pdf$/i.test(r.name);
+      if (!isImg && !isPdf) { Object.assign(r, { st: 'error', msg: 'Only PDFs and photos can be added - save it as a PDF first' }); continue; }
+      if (f.size > 45e6) { Object.assign(r, { st: 'error', msg: 'Too big (max 45 MB)' }); continue; }
+      let text = '', img = '', blob = f, ph = null;
+      if (isPdf) { const x = await dzPdfRead(f); text = x.text; img = x.img; blob = new Blob([f], { type: 'application/pdf' }); }
+      else { try { ph = await compressImage(f, 2000, 0.8); } catch (e) { Object.assign(r, { st: 'error', msg: 'Could not open this photo - save it as JPEG or PDF' }); continue; } img = (await compressImage(f, 1600, 0.75)).data; blob = dataURLtoBlob(ph.data); }
+      let bw = dzBlockText(r.name, text); if (bw) { Object.assign(r, { st: 'blocked', msg: dzBlockMsg(bw) }); continue; }
+      r.msg = img && !text.trim() ? 'Reading the photo…' : 'Sorting…'; show();
+      const ai = await dzAsk(d, r.name, text, img), aiOk = ai && !ai.off ? ai : null;
+      if (aiOk && (aiOk.pricing || aiOk.personal)) { Object.assign(r, { st: 'blocked', msg: OM_BLOCK_MSG[aiOk.pricing ? 'pricing' : 'personal'] + (aiOk.reason ? ` (${aiOk.reason})` : '') }); continue; }
+      const txt2 = text + (aiOk && aiOk.ocr ? '\n' + aiOk.ocr : ''); if (aiOk && aiOk.ocr && (bw = dzBlockText(r.name, aiOk.ocr))) { Object.assign(r, { st: 'blocked', msg: dzBlockMsg(bw) }); continue; }
+      const R = dzRules(d, r.name, txt2), D = dzDecide(d, R, aiOk);
+      r.msg = 'Uploading…'; show(); const path = await dzUp(pk, blob), fo = { path, img: isImg, name: r.name, size: blob.size, via: 'drop' };
+      r.sup = (aiOk && aiOk.supplier) || R.sups[0] || ''; if (ai && ai.off) r.note = ai.off;
+      if (D.key || D.make) { const key = D.key || dzNewSlot(d, D.make); const nf = dzFill(d, key, fo, aiOk); Object.assign(r, { st: 'ok', msg: '', key, fid: nf.id, made: !!D.make, via: D.via + (ai && ai.off ? ` - AI ${ai.off}` : '') }); }
+      else { const id = uid(); d.tray = (d.tray || []).concat([Object.assign({ id, at: Date.now(), by: myName(), why: D.tray + (ai && ai.off ? ` (AI ${ai.off})` : ''), sug: D.sug || '', title: (aiOk && aiOk.title) || (R.type ? DZ_LBL[R.type] : ''), unit: R.unit || (aiOk && aiOk.unit) || '', kind: R.type || (aiOk && aiOk.type) || '', meta: aiOk ? { ref: aiOk.ref, start: aiOk.start, expiry: aiOk.expiry } : null }, fo)]); Object.assign(r, { st: 'tray', tid: id, msg: D.tray }); }
+      recPut(pk); } catch (e) { Object.assign(r, { st: 'error', msg: 'Failed: ' + (e.message || e) }); } finally { show(); } }
+  const n = st.rows.filter(r => r.st === 'ok').length; if (n) toast('Filed - they go in the next issue'); }
+const dzRowOf = (pk, fid) => dzSt(pk).rows.find(r => r.fid === fid);
+window.dzFiles = dzFiles; window.dzRules = dzRules; window.dzDecide = dzDecide; window.dzBlockText = dzBlockText;   // tests
+/* wiring */
+{ const _v = viewOmPack; viewOmPack = function (pk) { const h = _v(pk); return h.replace('<div class="card" id="om-miss">', dzHTML(pk) + '<div class="card" id="om-miss">'); }; }
+{ const css = document.createElement('style'); css.textContent = '.o2dz{border:2px dashed #94a3b8;border-radius:14px;padding:14px 10px;text-align:center;background:#f8fafc;transition:background .15s,border-color .15s}.o2dz.hot{background:#e0f2fe;border-color:#0284c7}.o2dz-pc{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}@media (pointer:coarse){.o2dz-pc{display:none}}@media (pointer:fine){.o2dz-cam{display:none!important}}.o2dr{border-left:4px solid #cbd5e1;padding:6px 8px;margin:6px 0;background:#f8fafc;border-radius:6px}.o2dr.ok{border-color:#16a34a}.o2dr.amber{border-color:#d97706;background:#fffbeb}.o2dr.bad{border-color:#dc2626;background:#fef2f2}.o2dr .t1,.o2dr .t2{display:block;white-space:normal;overflow-wrap:anywhere}.o2dc{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.o2dc select{flex:1 1 140px;min-width:0;max-width:100%}.o2sf{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.o2sf .t2{overflow-wrap:anywhere}@media (pointer:fine){.o2dz-pick{background:#f28c00;color:#fff;border-color:#f28c00}}'; document.head.appendChild(css); }
+window.addEventListener('change', async e => { const t = e.target, ds = t.dataset || {}; if (!(ds.o2dz || ds.o2dzs || ds.o2dzu || ds.o2dzt)) return; const pk = omCur(); if (!pk) return; const d = pk.data; e.stopImmediatePropagation();
+  if (ds.o2dz) { const F = [...(t.files || [])]; t.value = ''; await dzFiles(pk, F); return; }
+  if (ds.o2dzs || ds.o2dzu) { const r = dzRowOf(pk, ds.o2dzs || ds.o2dzu); if (!r) return; const s = dzSlotOf(d, r.key); if (!s) return; let key = t.value;
+    if (ds.o2dzu) key = dzSlotFor(d, s, t.value);
+    if (key === '__tray') { const f = omSlotTake(d, r.key, r.fid); if (f) { const id = uid(); d.tray = (d.tray || []).concat([Object.assign({}, f, { id, why: 'Moved here by you', sug: r.key })]); Object.assign(r, { st: 'tray', tid: id, msg: 'moved by you' }); } }
+    else { if (/^__new:/.test(key)) key = dzNewSlot(d, { kind: s.kind, out: key.slice(6), title: s.title, unit: dzUnitLbl(d, s) }); if (key !== r.key) dzMove(d, r, key); }
+    recPut(pk); rerender(true); return; }
+  if (ds.o2dzt) { const x = (d.tray || []).find(y => y.id === ds.o2dzt); let key = t.value; if (!x || !key) return;
+    if (/^__new:/.test(key)) key = dzNewSlot(d, { kind: DZ_KIND[x.kind] || 'doc', out: key.slice(6), title: x.title || x.name.replace(/\.[a-z0-9]+$/i, ''), unit: x.unit || '' });
+    const nf = dzFill(d, key, { path: x.path, img: x.img, name: x.name, size: x.size }, x.meta); d.tray = d.tray.filter(y => y !== x); d.dzGone = (d.dzGone || []).concat([x.id]).slice(-300);
+    const r = dzSt(pk).rows.find(y => y.tid === x.id) || (dzSt(pk).rows.push({ name: x.name }), dzSt(pk).rows[dzSt(pk).rows.length - 1]); Object.assign(r, { st: 'ok', key, fid: nf.id, via: 'sorted by you', msg: '' });
+    recPut(pk); rerender(true); toast('Filed'); } }, true);
+Object.assign(ACTIONS, {
+  async 'o2-dzundo'(el) { const pk = omCur(); if (!pk) return; const r = dzRowOf(pk, el.dataset.fid); if (!r) return; const f = omSlotTake(pk.data, r.key, r.fid); if (f) dzDelFile(f.path); r.st = 'undone'; recPut(pk); rerender(true); },
+  'o2-dzclr'() { const pk = omCur(); if (!pk) return; const st = dzSt(pk); st.rows = st.rows.filter(r => r.st === 'work'); rerender(true); },
+  async 'o2-dztv'(el) { const pk = omCur(); const x = pk && (pk.data.tray || []).find(y => y.id === el.dataset.id); if (!x) return; try { const b = await recBlob(x.path); const w = window.open(URL.createObjectURL(b), '_blank'); if (!w) qOut(b, x.name || 'document'); } catch (e) { toast('Not available offline'); } },
+  async 'o2-dztdel'(el) { const pk = omCur(); if (!pk) return; const x = (pk.data.tray || []).find(y => y.id === el.dataset.id); if (!x || !(await confirmBox('Remove this file?', 'It is deleted and not added to the files.', 'Remove'))) return; pk.data.tray = pk.data.tray.filter(y => y !== x); pk.data.dzGone = (pk.data.dzGone || []).concat([x.id]).slice(-300); dzDelFile(x.path); const r = dzSt(pk).rows.find(y => y.tid === x.id); if (r) r.st = 'undone'; recPut(pk); rerender(true); } });
+/* two people (or a phone and a PC) dropping into the same file: before a file record is saved, files and Needs-sorting items that arrived
+   from elsewhere are merged in (by id); removals travel as tombstones (d.dzGone) so an undone file does not come back */
+async function dzMerge(r) { let srv; try { srv = ((await sbFetch(`/rest/v1/records?id=eq.${encodeURIComponent(r.id)}&select=data`)) || [])[0]; } catch (e) { return; } if (!srv || !srv.data) return;
+  const sd = srv.data, d = r.data, gone = new Set([...(d.dzGone || []), ...(sd.dzGone || [])]); let news = false; if (gone.size) d.dzGone = [...gone].slice(-300);
+  const keys = new Set([...Object.keys(sd.slots || {}), ...Object.keys(d.slots || {})]); d.slots = d.slots || {};
+  keys.forEach(k => { const a = d.slots[k], b = (sd.slots || {})[k]; if (!b) return; if (!a) { d.slots[k] = b; news = true; return; }
+    const seen = new Set(), F = []; omSlotFiles(a).concat(omSlotFiles(b)).forEach(f => { if (!f || !f.path || seen.has(f.id) || gone.has(f.id)) return; seen.add(f.id); F.push(f); });
+    const aF = omSlotFiles(a); if (F.length === aF.length && F.every((f, i) => f.id === aF[i].id)) return; news = true;
+    d.slots[k] = F.length ? Object.assign({}, a, { status: 'received', files: F, path: F[0].path, img: !!F[0].img, name: F[0].name, size: F[0].size }) : Object.assign({}, a, { status: a.status === 'received' ? (a.prev || 'waiting') : a.status, files: [], path: '', name: '', img: false });
+    ['ref', 'start', 'expiry'].forEach(x => { if (!a[x] && b[x]) d.slots[k][x] = b[x]; }); });
+  const T = new Map(); (d.tray || []).concat(sd.tray || []).forEach(x => { if (x && !gone.has(x.id) && !T.has(x.id)) T.set(x.id, x); }); if (T.size > (d.tray || []).length) news = true; d.tray = [...T.values()];
+  if (news && omCur() === r && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) setTimeout(() => rerender(true), 50); }
+{ const _p = recPush; recPush = async function (r) { if (r && r.kind === 'ompack') await dzMerge(r); return _p.apply(this, arguments); }; }
+// drag and drop anywhere on the file screen (desktop)
+const dzHot = on => { const z = document.getElementById('o2-dz'); if (z) z.classList.toggle('hot', on); };
+window.addEventListener('dragover', e => { if (!omCur() || !document.getElementById('o2-dz') || ![...(e.dataTransfer && e.dataTransfer.types || [])].includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; dzHot(true); });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) dzHot(false); });
+window.addEventListener('drop', async e => { const pk = omCur(); if (!pk || !document.getElementById('o2-dz') || !(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length)) return; e.preventDefault(); dzHot(false); const z = document.getElementById('o2-dz'); if (z) z.scrollIntoView({ block: 'start' }); await dzFiles(pk, e.dataTransfer.files); });
 }
 
 /* ===== v1.6.4: Contracts handover - contracts copies (Rev A, B...) of a pre-works survey =====
