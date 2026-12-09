@@ -17223,9 +17223,10 @@ function omAttachList(pk, kind) { const d = pk.data, I = omItems(d), A = [], see
   (d.uploads || []).filter(u => !omFileBlocked(u.name || '') && !omFileBlocked(u.title || '') && !/\b(rams|risk assess|method statement|register|toolbox|daily check|inspection report)\b/i.test(omNorm((u.title || '') + ' ' + (u.name || '')))).forEach(u => { const s = +u.sec; const o = s === 3 || s === 7 ? 'hs' : s === 2 ? 'both' : 'om'; if (omInOut(o, kind)) A.push({ title: u.title || u.name, cls: 'upload', path: u.path }); });
   return A; }
 /* ---------- per-unit sections (both files): one shared section up front, then one section per unit ---------- */
-async function omUnitSections(c) { const { k, sec, sub, d, j, I, S2, kind, UG, prog } = c;
+async function omUnitSections(c) { const { k, sec, d, j, I, S2, kind, UG, prog } = c;
   const libOf = it => (it.lib || []).map(id => omEntries().find(e => e.id === id)).filter(e => e && !omBlockWhy(e));
   const docState = e => (d.docFiles || {})[e.id] || e.path ? 'Attached' : e.url ? 'Link' : 'Copy to follow';
+  const sub = t => { k.need(46); c.sub(t); };
   const lead = t => { k.need(12); k.font(9.5, 'bold', k.NAVY); k.doc.text(k.tx(t), k.M, k.y + 1); k.y += 5; };
   const para = (t, ...r) => { if (String(t || '').trim()) k.para(t, ...r); };
   const st = s => s.status === 'received' ? 'Attached' : s.status === 'na' ? 'Not applicable' : 'To be added';
@@ -17234,17 +17235,18 @@ async function omUnitSections(c) { const { k, sec, sub, d, j, I, S2, kind, UG, p
   const unitTable = () => k.table({ head: [['Unit', 'Works']], body: UG.map(g => [k.tx(g.u), k.tx(g.items.map(x => x.it.name).join('; '))]), columnStyles: { 0: { cellWidth: 38, fontStyle: 'bold' } } });
   const photos = (d.photos || []).filter(p => p.out === 'both' || p.out === kind || (!p.out && kind === 'om'));
   const showPhotos = async () => { if (!photos.length) return; prog('Photos…'); const P = []; for (const p of photos) { try { const im = await omImgData(p.path); P.push(Object.assign(im, { cap: p.cap || '' })); } catch (e) { } } if (P.length) { sub(kind === 'om' ? 'Handover photos' : 'Hazard photos and locations'); for (let i = 0; i < P.length; i += 3) { const row = P.slice(i, i + 3); k.photos(row.map(x => ({ data: x.data, w: x.w, h: x.h })), ''); k.y -= 2; k.font(7.5, 'normal', k.GREY); row.forEach((x, j2) => { const cw = (k.CW - 8) / 3; if (x.cap) k.doc.text(k.doc.splitTextToSize(k.tx(x.cap), cw)[0], k.M + j2 * (cw + 4), k.y); }); k.y += 5; } } };
+  const docRows = filt => { const m = new Map(); UG.forEach(g => g.items.forEach(({ it }) => libOf(it).filter(filt).forEach(e => { const r = m.get(e.id) || { e, us: new Set() }; r.us.add(g.u); m.set(e.id, r); }))); return [...m.values()].map(r => [r.e.s, k.tx(omDocTitle(r.e).replace(r.e.s + ' - ', '')), OM_CLS_LBL[omCls(r.e)] || '', r.us.size === UG.length ? 'All units' : [...r.us].join(', '), docState(r.e)]); };
   let n = 2;
   if (kind === 'om') {
     sec(n++, 'The works and general guarantees'); para(d.overview); unitTable();
+    sub('Product documents (data sheets, maintenance guides, guarantees and certificates)'); { const R = docRows(e => omInOut(omOut(d, e), 'om')); if (R.length) k.table({ head: [['Supplier', 'Document', 'Type', 'Units', 'Copy']], body: R, columnStyles: { 3: { cellWidth: 30 }, 4: { cellWidth: 24 } } }); else k.para('None yet.', 9, 'italic', k.GREY); }
     sub('Guarantees, certificates and documents covering the whole contract'); slotTable(shared.filter(s => ['guar', 'cert', 'test', 'doc', 'asbuilt'].includes(s.kind)));
     await showPhotos();
     UG.forEach(g => { sec(n++, g.u);
       sub('What we did'); g.items.forEach(({ it }) => { lead(it.name); para(String(it.scope || '').trim() || it.text[2] || ''); });
       sub('Products used'); const rows = []; g.items.forEach(({ it }) => { const P = (it.prods || []).length ? it.prods : omUniq(libOf(it).map(e => e.s + '|' + (e.p || ''))).map(x => ({ s: x.split('|')[0], p: x.split('|')[1] })); P.forEach(p => rows.push([it.name, p.s, p.p || '', p.c || ''])); });
       if (rows.length) k.table({ head: [['Works item', 'Supplier', 'Product / system', 'Colour / finish']], body: rows.map(r => r.map(k.tx)) }); else k.para('No products recorded.', 9, 'italic', k.GREY);
-      const D = []; g.items.forEach(({ it }) => libOf(it).filter(e => omInOut(omOut(d, e), 'om')).forEach(e => D.push([e.s, k.tx(omDocTitle(e).replace(e.s + ' - ', '')), OM_CLS_LBL[omCls(e)] || '', docState(e)])));
-      if (D.length) { lead('Product documents'); k.table({ head: [['Supplier', 'Document', 'Type', 'Copy']], body: omUniq(D.map(r => r.join('|'))).map(x => x.split('|')), columnStyles: { 3: { cellWidth: 26 } } }); }
+      k.para('Product documents for these products are listed once in section 2.', 8.5, 'italic', k.GREY);
       sub('Looking after the roof'); g.items.forEach(({ it }) => { const sched = omSchedRows(it); lead(it.name); if (sched.length) k.table({ head: [['Task', 'How often', 'Who']], body: sched.map(r => r.map(k.tx)), columnStyles: { 1: { cellWidth: 48 }, 2: { cellWidth: 44 } } }); if (it.text[5]) k.para(it.text[5]); });
       sub('Guarantees and certificates - ' + g.u); slotTable(S2.filter(s => omSlotUnit(s, I) === g.u && omInOut(s.out, 'om') && ['guar', 'cert', 'test', 'doc'].includes(s.kind))); });
     sec(n++, 'Inspection log and who to contact');
@@ -17252,9 +17254,10 @@ async function omUnitSections(c) { const { k, sec, sub, d, j, I, S2, kind, UG, p
     const s0 = S.settings || {}; k.kv([['Roofing contractor', s0.company || 'Absolute Roofing Solutions Ltd'], ['Phone', s0.phone || ''], ['Email', s0.email || ''], ['Website', s0.website || ''], ['Contracts manager', omCmName(d, j) || 'To be added'], ['Manufacturers', omUniq(I.flatMap(it => (it.prods || []).map(p => p.s))).join(', ')]]);
     k.para('For a guarantee claim, contact us first with the project reference above and the unit concerned. Keep this manual with the building records and pass it on if the building changes hands.', 9, 'italic', k.GREY);
   } else {
-    sec(n++, 'The works, hazards common to all units and site-wide information'); para(d.overview); unitTable();
+    sec(n++, 'The works, hazards common to all units and site-wide information'); para(d.overviewHs || d.overview); unitTable();
     const H = OM_HAZ.filter(h => (d.haz || []).includes(h[0])); sub('Residual hazards common to all units'); if (H.length) k.table({ head: [['Residual hazard', 'Information for anyone working on the roof in future']], body: H.map(h => [h[1], k.tx(h[2])]), columnStyles: { 0: { cellWidth: 45, fontStyle: 'bold' } } }); else k.para('None recorded.', 9, 'italic', k.GREY);
     sub('Structure: loads, no-go areas and fixing'); k.para((d.text && d.text.s4) || omUniq(I.map(it => ((omT2(it.tplId) || {}).data || {}).s4)).join('\n') || 'No structural changes recorded.');
+    sub('Hazardous materials and safety data sheets'); { const R = docRows(e => omInOut(omOut(d, e), 'hs')); if (R.length) k.table({ head: [['Supplier', 'Safety data sheet / document', 'Type', 'Units', 'Copy']], body: R, columnStyles: { 3: { cellWidth: 30 }, 4: { cellWidth: 24 } } }); else k.para('To be added.', 9, 'italic', k.GREY); }
     sub('Services'); k.para((d.text && d.text.s7) || 'None installed by Absolute Roofing Solutions on the roofs. See each unit for drainage works.');
     if ((d.asb || {}).on) { const a = d.asb; sub('Asbestos'); k.kv([['Asbestos survey / register ref', a.survey || 'To be added'], ['Removed during the works', a.removed || 'To be added'], ['Left in place', a.left || 'To be added'], ['Notes', a.notes || '']]); k.para('Asbestos must not be drilled, cut, broken or cleaned without a licensed / competent contractor. Consignment notes and any air tests are recorded unit by unit below.', 9, 'italic', k.GREY); }
     const ab = S2.find(s => s.key === 'asbuilt'); if (ab) k.para(ab.status === 'received' ? 'As-built drawings: attached at the end of this file.' : ab.status === 'na' ? '' : 'As-built drawings: to be added.', 9, 'italic', k.GREY);
@@ -17265,8 +17268,7 @@ async function omUnitSections(c) { const { k, sec, sub, d, j, I, S2, kind, UG, p
       const keys = omUniq(g.items.flatMap(x => x.it.ihaz || [])).filter(x => !(d.haz || []).includes(x)), HU = OM_HAZ.filter(h => keys.includes(h[0]));
       sub('Residual hazards in this unit'); if (HU.length) k.table({ head: [['Residual hazard', 'Information for anyone working on the roof in future']], body: HU.map(h => [h[1], k.tx(h[2])]), columnStyles: { 0: { cellWidth: 45, fontStyle: 'bold' } } }); else k.para('No hazards beyond those common to all units.', 9, 'italic', k.GREY);
       g.items.forEach(({ it }) => { if (String(it.hnote || '').trim()) { lead(it.name); k.para(it.hnote); } });
-      sub('Hazardous materials and safety data sheets'); const SD = []; g.items.forEach(({ it }) => libOf(it).filter(e => omInOut(omOut(d, e), 'hs')).forEach(e => SD.push([e.s, k.tx(omDocTitle(e).replace(e.s + ' - ', '')), docState(e)])));
-      if (SD.length) k.table({ head: [['Supplier', 'Safety data sheet / document', 'Copy']], body: omUniq(SD.map(r => r.join('|'))).map(x => x.split('|')), columnStyles: { 2: { cellWidth: 26 } } }); else k.para('Safety data sheets for this unit: to be added (see the whole-contract records).', 9, 'italic', k.GREY);
+      k.para('Hazardous materials and safety data sheets for these products are listed once in section 2.', 8.5, 'italic', k.GREY);
       sub('Safe access, cleaning and maintenance'); omUniq(g.items.map(x => x.it.text[7])).forEach(t => para(t));
       sub('Services in this unit'); k.para(omUniq(g.items.map(x => x.it.svc)).join('\n') || 'None installed by Absolute Roofing Solutions.');
       sub('Records for this unit'); slotTable(S2.filter(s => omSlotUnit(s, I) === g.u && omInOut(s.out, 'hs'))); });
