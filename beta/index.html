@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="1.11.30">
+<meta name="app-version" content="1.11.31">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f2542">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -881,7 +881,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 <script>
 'use strict';
 /* ===== Absolute Roofing Solutions - Site Audit App ===== */
-const APP_VERSION = '1.11.30';
+const APP_VERSION = '1.11.31';
 /* Build variant, injected by build.js (prod / beta / test) */
 const BUILD = {"variant":"beta","allowLocal":false,"beta":true,"db":"ars-roof-audit-beta","siteUrl":"https://absolute-2026.github.io/ars-roof-audit/beta/"};
 const BETA_TAG = BUILD.beta ? ' <span class="beta-tag">BETA</span>' : '';
@@ -17218,7 +17218,7 @@ const omCmName = (d, j) => { if (d.cm) return d.cm; const id = j && j.contracts_
 async function omImgData(path) { const b = await recBlob(path); const url = await blobToDataURL(b); const im = await loadImg(url); return { data: url, w: im.naturalWidth, h: im.naturalHeight }; }
 async function omImgPdf(path, title) { const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'mm', format: 'a4' }); const im = await omImgData(path); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(String(title || '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '').slice(0, 90), 14, 16); const r = Math.min(182 / im.w, 262 / im.h); doc.addImage(im.data, /png/.test(im.data.slice(0, 20)) ? 'PNG' : 'JPEG', 14, 22, im.w * r, im.h * r); return doc.output('arraybuffer'); }
 function omAttachList(pk, kind) { const d = pk.data, I = omItems(d), A = [], seen = new Set();
-  I.forEach(it => (it.lib || []).forEach(id => { if (seen.has(id)) return; seen.add(id); const e = omEntries().find(x => x.id === id); if (!e || omBlockWhy(e) || !omInOut(omOut(d, e), kind)) return; const f = (d.docFiles || {})[id]; A.push({ title: omDocTitle(e), cls: omCls(e), e, path: f ? f.path : e.path || '', url: e.url || '' }); }));
+  I.forEach(it => (it.lib || []).forEach(id => { if (seen.has(id)) return; seen.add(id); const e = omEntries().find(x => x.id === id); if (!e || omBlockWhy(e) || !omInOut(omOut(d, e), kind)) return; const f = (d.docFiles || {})[id]; A.push({ title: omDocTitle(e).replace(e.s + ' - ', ((d.libSup || {})[e.id] || e.s) + ' - '), cls: omCls(e), e, path: f ? f.path : e.path || '', url: e.url || '' }); }));
   omSlots(d).filter(s => omInOut(s.out, kind) && s.status === 'received' && s.path && !omFileBlocked(s.name || '')).forEach(s => A.push({ title: s.title + (s.ref ? ` (${s.ref})` : ''), cls: 'slot', path: s.path, img: !!s.img }));
   (d.uploads || []).filter(u => !omFileBlocked(u.name || '') && !omFileBlocked(u.title || '') && !/\b(rams|risk assess|method statement|register|toolbox|daily check|inspection report)\b/i.test(omNorm((u.title || '') + ' ' + (u.name || '')))).forEach(u => { const s = +u.sec; const o = s === 3 || s === 7 ? 'hs' : s === 2 ? 'both' : 'om'; if (omInOut(o, kind)) A.push({ title: u.title || u.name, cls: 'upload', path: u.path }); });
   return A; }
