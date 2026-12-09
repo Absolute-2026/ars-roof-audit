@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta name="app-version" content="1.11.29">
+<meta name="app-version" content="1.11.30">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f2542">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -881,7 +881,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 <script>
 'use strict';
 /* ===== Absolute Roofing Solutions - Site Audit App ===== */
-const APP_VERSION = '1.11.29';
+const APP_VERSION = '1.11.30';
 /* Build variant, injected by build.js (prod / beta / test) */
 const BUILD = {"variant":"beta","allowLocal":false,"beta":true,"db":"ars-roof-audit-beta","siteUrl":"https://absolute-2026.github.io/ars-roof-audit/beta/"};
 const BETA_TAG = BUILD.beta ? ' <span class="beta-tag">BETA</span>' : '';
@@ -17224,6 +17224,7 @@ function omAttachList(pk, kind) { const d = pk.data, I = omItems(d), A = [], see
   return A; }
 /* ---------- per-unit sections (both files): one shared section up front, then one section per unit ---------- */
 async function omUnitSections(c) { const { k, sec, d, j, I, S2, kind, UG, prog } = c;
+  const libSup = e => (d.libSup && d.libSup[e.id]) || e.s; // per-file supplier name override (library entries untouched)
   const libOf = it => (it.lib || []).map(id => omEntries().find(e => e.id === id)).filter(e => e && !omBlockWhy(e));
   const docState = e => (d.docFiles || {})[e.id] || e.path ? 'Attached' : e.url ? 'Link' : 'Copy to follow';
   const sub = t => { k.need(46); c.sub(t); };
@@ -17235,7 +17236,7 @@ async function omUnitSections(c) { const { k, sec, d, j, I, S2, kind, UG, prog }
   const unitTable = () => k.table({ head: [['Unit', 'Works']], body: UG.map(g => [k.tx(g.u), k.tx(g.items.map(x => x.it.name).join('; '))]), columnStyles: { 0: { cellWidth: 38, fontStyle: 'bold' } } });
   const photos = (d.photos || []).filter(p => p.out === 'both' || p.out === kind || (!p.out && kind === 'om'));
   const showPhotos = async () => { if (!photos.length) return; prog('Photos…'); const P = []; for (const p of photos) { try { const im = await omImgData(p.path); P.push(Object.assign(im, { cap: p.cap || '' })); } catch (e) { } } if (P.length) { sub(kind === 'om' ? 'Handover photos' : 'Hazard photos and locations'); for (let i = 0; i < P.length; i += 3) { const row = P.slice(i, i + 3); k.photos(row.map(x => ({ data: x.data, w: x.w, h: x.h })), ''); k.y -= 2; k.font(7.5, 'normal', k.GREY); row.forEach((x, j2) => { const cw = (k.CW - 8) / 3; if (x.cap) k.doc.text(k.doc.splitTextToSize(k.tx(x.cap), cw)[0], k.M + j2 * (cw + 4), k.y); }); k.y += 5; } } };
-  const docRows = filt => { const m = new Map(); UG.forEach(g => g.items.forEach(({ it }) => libOf(it).filter(filt).forEach(e => { const r = m.get(e.id) || { e, us: new Set() }; r.us.add(g.u); m.set(e.id, r); }))); return [...m.values()].map(r => [r.e.s, k.tx(omDocTitle(r.e).replace(r.e.s + ' - ', '')), OM_CLS_LBL[omCls(r.e)] || '', r.us.size === UG.length ? 'All units' : [...r.us].join(', '), docState(r.e)]); };
+  const docRows = filt => { const m = new Map(); UG.forEach(g => g.items.forEach(({ it }) => libOf(it).filter(filt).forEach(e => { const r = m.get(e.id) || { e, us: new Set() }; r.us.add(g.u); m.set(e.id, r); }))); return [...m.values()].map(r => [libSup(r.e), k.tx(omDocTitle(r.e).replace(r.e.s + ' - ', '')), OM_CLS_LBL[omCls(r.e)] || '', r.us.size === UG.length ? 'All units' : [...r.us].join(', '), docState(r.e)]); };
   let n = 2;
   if (kind === 'om') {
     sec(n++, 'The works and general guarantees'); para(d.overview); unitTable();
@@ -17244,7 +17245,7 @@ async function omUnitSections(c) { const { k, sec, d, j, I, S2, kind, UG, prog }
     await showPhotos();
     UG.forEach(g => { sec(n++, g.u);
       sub('What we did'); g.items.forEach(({ it }) => { lead(it.name); para(String(it.scope || '').trim() || it.text[2] || ''); });
-      sub('Products used'); const rows = []; g.items.forEach(({ it }) => { const P = (it.prods || []).length ? it.prods : omUniq(libOf(it).map(e => e.s + '|' + (e.p || ''))).map(x => ({ s: x.split('|')[0], p: x.split('|')[1] })); P.forEach(p => rows.push([it.name, p.s, p.p || '', p.c || ''])); });
+      sub('Products used'); const rows = []; g.items.forEach(({ it }) => { const P = (it.prods || []).length ? it.prods : omUniq(libOf(it).map(e => libSup(e) + '|' + (e.p || ''))).map(x => ({ s: x.split('|')[0], p: x.split('|')[1] })); P.forEach(p => rows.push([it.name, p.s, p.p || '', p.c || ''])); });
       if (rows.length) k.table({ head: [['Works item', 'Supplier', 'Product / system', 'Colour / finish']], body: rows.map(r => r.map(k.tx)) }); else k.para('No products recorded.', 9, 'italic', k.GREY);
       k.para('Product documents for these products are listed once in section 2.', 8.5, 'italic', k.GREY);
       sub('Looking after the roof'); g.items.forEach(({ it }) => { const sched = omSchedRows(it); lead(it.name); if (sched.length) k.table({ head: [['Task', 'How often', 'Who']], body: sched.map(r => r.map(k.tx)), columnStyles: { 1: { cellWidth: 48 }, 2: { cellWidth: 44 } } }); if (it.text[5]) k.para(it.text[5]); });
@@ -17284,7 +17285,7 @@ async function omBuild2(pk, kind, opt = {}) { const PL = await loadPdfLib(), { P
   // 1. project, contacts, revision log
   sec(1, kind === 'om' ? 'Project, contacts & revision log' : 'Project details, CDM duty holders & revision log');
   k.kv([['Project', `${ref} ${site}`.trim()], ['Site address', omAddr(d, j)], ['Client', d.client.name], ['Client contact', [d.client.contact, d.client.phone, d.client.email].filter(Boolean).join(' · ') || 'To be added'],
-    ...(kind === 'hs' ? [['Principal designer', d.pd || 'To be added'], ['Principal contractor', d.pc || 'Absolute Roofing Solutions Ltd']] : [['Roofing contractor', 'Absolute Roofing Solutions Ltd']]),
+    ...(kind === 'hs' ? [['Principal designer', d.pd || 'To be added'], ['Principal contractor', d.pc || 'Absolute Roofing Solutions Ltd']] : [['Roofing contractor', 'Absolute Roofing Solutions Ltd']].concat(d.pd ? [['Principal designer', d.pd]] : [])),
     ['Contracts manager', omCmName(d, j) || 'To be added'], ['Works', UG ? UG.map(g => g.u).join('; ') : I.map(it => it.name).join('; ')], ['Works dates', [d.start && fmtDate(d.start), d.end && fmtDate(d.end)].filter(Boolean).join(' to ') || 'To be added']].concat(d.parties || []));
   k.font(9.5, 'bold', k.NAVY); k.need(10); k.doc.text('Revision log', k.M, k.y); k.y += 3;
   k.table({ head: [['Issue', 'Date', 'What changed', 'Issued by']], body: issues.length ? issues.map(x => [x.label, fmtDate(String(x.at).slice(0, 10)), k.tx(x.note || (x.n === 1 ? 'First issue' : '')), k.tx(x.by || '')]) : [['Draft', fmtDate(todayISO()), 'Not issued yet', '']], columnStyles: { 0: { cellWidth: 18 }, 1: { cellWidth: 24 }, 3: { cellWidth: 36 } } });
@@ -17295,13 +17296,14 @@ async function omBuild2(pk, kind, opt = {}) { const PL = await loadPdfLib(), { P
   const photos = (d.photos || []).filter(p => p.out === 'both' || p.out === kind || (!p.out && kind === 'om'));
   const ab = S2.find(s => s.key === 'asbuilt'); if (ab) k.para(ab.status === 'received' ? 'As-built roof plan: attached at the end of this file.' : ab.status === 'na' ? '' : 'As-built roof plan: to follow.', 9, 'italic', k.GREY);
   if (photos.length) { prog('Photos…'); const P = []; for (const p of photos) { try { const im = await omImgData(p.path); P.push(Object.assign(im, { cap: p.cap || '' })); } catch (e) { } } if (P.length) { sub(kind === 'om' ? 'Handover photos' : 'Hazard photos and locations'); for (let i = 0; i < P.length; i += 3) { const row = P.slice(i, i + 3); k.photos(row.map(x => ({ data: x.data, w: x.w, h: x.h })), ''); k.y -= 2; k.font(7.5, 'normal', k.GREY); row.forEach((x, j2) => { const cw = (k.CW - 8) / 3; if (x.cap) k.doc.text(k.doc.splitTextToSize(k.tx(x.cap), cw)[0], k.M + j2 * (cw + 4), k.y); }); k.y += 5; } } }
+  const libSup = e => (d.libSup && d.libSup[e.id]) || e.s; // per-file supplier name override (library entries untouched)
   const libOf = it => (it.lib || []).map(id => omEntries().find(e => e.id === id)).filter(e => e && !omBlockWhy(e));
   const docState = e => (d.docFiles || {})[e.id] || e.path ? 'Attached' : e.url ? 'Link' : 'Copy to follow';
   if (kind === 'om') {
     sec(3, 'Products used');
-    const rows = []; I.forEach(it => { const P = (it.prods || []).length ? it.prods : omUniq(libOf(it).map(e => e.s + '|' + (e.p || ''))).map(x => ({ s: x.split('|')[0], p: x.split('|')[1] })); P.forEach(p => rows.push([I.length > 1 ? it.name : '', p.s, p.p || '', p.c || ''])); });
+    const rows = []; I.forEach(it => { const P = (it.prods || []).length ? it.prods : omUniq(libOf(it).map(e => libSup(e) + '|' + (e.p || ''))).map(x => ({ s: x.split('|')[0], p: x.split('|')[1] })); P.forEach(p => rows.push([I.length > 1 ? it.name : '', p.s, p.p || '', p.c || ''])); });
     if (rows.length) k.table({ head: [[I.length > 1 ? 'Works item' : '', 'Supplier', 'Product / system', 'Colour / finish']].map(h => I.length > 1 ? h : h.slice(1)), body: rows.map(r => I.length > 1 ? r : r.slice(1)) }); else k.para('No products recorded.', 9, 'italic', k.GREY);
-    const D = []; I.forEach(it => libOf(it).filter(e => omInOut(omOut(d, e), 'om')).forEach(e => D.push([e.s, k.tx(omDocTitle(e).replace(e.s + ' - ', '')), OM_CLS_LBL[omCls(e)] || '', docState(e)])));
+    const D = []; I.forEach(it => libOf(it).filter(e => omInOut(omOut(d, e), 'om')).forEach(e => D.push([libSup(e), k.tx(omDocTitle(e).replace(e.s + ' - ', '')), OM_CLS_LBL[omCls(e)] || '', docState(e)])));
     if (D.length) { k.font(9.5, 'bold', k.NAVY); k.need(10); k.doc.text('Product documents in this manual', k.M, k.y); k.y += 3; k.table({ head: [['Supplier', 'Document', 'Type', 'Copy']], body: omUniq(D.map(r => r.join('|'))).map(x => x.split('|')), columnStyles: { 3: { cellWidth: 26 } } }); }
     sec(4, 'Looking after your roof');
     const seenS = []; I.forEach((it, i) => { const sched = omSchedRows(it); if (I.length > 1) sub(`${i + 1}. ${it.name}`); const js = JSON.stringify(sched), same = seenS.indexOf(js); seenS.push(js); if (sched.length && same >= 0 && I.length > 1) k.para(`As ${same + 1}. ${I[same].name} above.`, 9.5, 'italic'); else if (sched.length) k.table({ head: [['Task', 'How often', 'Who']], body: sched.map(r => r.map(k.tx)), columnStyles: { 1: { cellWidth: 48 }, 2: { cellWidth: 44 } } }); if (it.text[5]) k.para(it.text[5]); });
@@ -17321,7 +17323,7 @@ async function omBuild2(pk, kind, opt = {}) { const PL = await loadPdfLib(), { P
     sec(4, 'Structure: loads, no-go areas and fixing');
     k.para((d.text && d.text.s4) || omUniq(I.map(it => ((omT2(it.tplId) || {}).data || {}).s4)).join('\n') || 'No structural changes recorded.');
     sec(5, 'Hazardous materials used & safety data sheets');
-    const SD = []; I.forEach(it => libOf(it).filter(e => omInOut(omOut(d, e), 'hs')).forEach(e => SD.push([e.s, k.tx(omDocTitle(e).replace(e.s + ' - ', '')), docState(e)])));
+    const SD = []; I.forEach(it => libOf(it).filter(e => omInOut(omOut(d, e), 'hs')).forEach(e => SD.push([libSup(e), k.tx(omDocTitle(e).replace(e.s + ' - ', '')), docState(e)])));
     if (SD.length) k.table({ head: [['Supplier', 'Safety data sheet / document', 'Copy']], body: omUniq(SD.map(r => r.join('|'))).map(x => x.split('|')), columnStyles: { 2: { cellWidth: 26 } } }); else k.para('No hazardous materials (coatings, sealants, primers, solvents) recorded for these works.', 9, 'italic', k.GREY);
     sec(6, 'Safe access, cleaning and maintenance');
     I.forEach((it, i) => { if (I.length > 1) sub(`${i + 1}. ${it.name}`); k.para(it.text[7] || ''); });
@@ -17339,7 +17341,7 @@ async function omBuild2(pk, kind, opt = {}) { const PL = await loadPdfLib(), { P
     doc.setFillColor(15, 37, 66); doc.rect(0, 0, 210, 297, 'F'); doc.setFillColor(241, 137, 2); doc.rect(0, 200, 210, 4, 'F'); if (st.logo && st.logoW) { doc.setFillColor(255, 255, 255); doc.rect(0, 0, 210, 48, 'F'); const lw = Math.min(70, st.logoW * 25.4 / 100), lh = Math.min(30, lw * st.logoH / st.logoW); try { doc.addImage(st.logo, /^data:image\/png/.test(st.logo) ? 'PNG' : 'JPEG', 20, 10, lh * st.logoW / st.logoH, lh); } catch (e) { } }
     const T = s => String(s || '').replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
     doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(28); doc.text(doc.splitTextToSize(TITLE, 170), 20, 88); doc.setFontSize(16); doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize(T(site), 170), 20, 112); doc.setFontSize(12);
-    const lines = [`Project: ${ref}`, `Client: ${d.client.name || ''}`, `Works: ${UG ? UG.map(g => g.u).join('; ') : I.map(it => it.name).join('; ')}`]; if (kind === 'hs') lines.push(`Principal designer: ${d.pd || 'To be added'}`, `Principal contractor: ${d.pc || 'Absolute Roofing Solutions Ltd'}`);
+    const lines = [`Project: ${ref}`, `Client: ${d.client.name || ''}`, `Works: ${UG ? UG.map(g => g.u).join('; ') : I.map(it => it.name).join('; ')}`]; if (kind === 'hs') lines.push(`Principal designer: ${d.pd || 'To be added'}`, `Principal contractor: ${d.pc || 'Absolute Roofing Solutions Ltd'}`); else if (d.pd) lines.push(`Principal designer: ${d.pd}`);
     doc.text(lines.map(T).map(s => doc.splitTextToSize(s, 170)[0]), 20, 132); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(T(opt.label ? `Issue ${label} · ${when}` : 'DRAFT preview - not issued'), 20, 182);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(kind === 'hs' ? 'Health and Safety File - Construction (Design and Management) Regulations 2015' : 'Operation and maintenance information for the building owner', 20, 215); doc.text('Absolute Roofing Solutions Ltd', 20, 280);
     doc.addPage(); doc.setTextColor(22, 30, 42); doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Contents', 20, 25); let y = 38;
